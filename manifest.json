@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.sorataaragaki.warp",
   "name": "WARP",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "author": "SorataAragaki",
   "license": "MIT",
   "description": "Control and monitor the Cloudflare WARP service from the bar",

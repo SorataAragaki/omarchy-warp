@@ -71,14 +71,6 @@ BarWidget {
   readonly property string tooltipLabel: strings.t("tooltip").arg(stateLabel)
     + " · " + strings.t("tooltip.hint")
 
-  // Compact "EXIT · latency" string for the panel's top-right corner.
-  readonly property string exitSummary: {
-    var parts = []
-    if (exitColo !== "") parts.push(exitColo)
-    if (tunnelLatencyMs >= 0) parts.push(strings.t("detail.latencyShort").arg(tunnelLatencyMs))
-    return parts.join(" · ")
-  }
-
   Translations {
     id: strings
     directory: Qt.resolvedUrl("i18n")
@@ -356,161 +348,79 @@ BarWidget {
       width: parent.width
       spacing: Style.space(10)
 
-      // Header: state glyph + name/state on the left, account/exit/latency
-      // summary in the top-right corner.
-      Item {
+      // Header: native PanelHero keeps the original WARP glyph and title.
+      // The account tier sits in the hero's built-in detail pill (top-right),
+      // so it reads as a native badge instead of two cramped right-aligned lines.
+      PanelHero {
         id: header
         width: parent.width
-        height: Style.space(40)
+        title: strings.t("title")
+        meta: root.stateLabel
+        detail: root.accountBadge(root.accountType)
+        foreground: root.popupText
+        iconComponent: Component {
+          BorderSurface {
+            width: Style.space(40)
+            height: Style.space(40)
+            radius: Style.cornerRadius
+            color: Style.normalFillFor(root.popupText, Commons.Color.accent)
+            borderSpec: Border.controlSpec("normal", root.popupText, Commons.Color.accent)
 
-        BorderSurface {
-          id: headerIcon
-          anchors.left: parent.left
-          anchors.verticalCenter: parent.verticalCenter
-          width: Style.space(40)
-          height: Style.space(40)
-          radius: Style.cornerRadius
-          color: Style.normalFillFor(root.popupText, Commons.Color.accent)
-          borderSpec: Border.controlSpec("normal", root.popupText, Commons.Color.accent)
-
-          Text {
-            textFormat: Text.PlainText
-            anchors.centerIn: parent
-            text: "\u{F11F1}"
-            color: root.popupStateColor
-            font.family: Style.font.family
-            font.pixelSize: Style.font.iconLarge
-          }
-        }
-
-        Column {
-          anchors.left: headerIcon.right
-          anchors.leftMargin: Style.space(10)
-          anchors.right: headerInfo.left
-          anchors.rightMargin: Style.space(8)
-          anchors.verticalCenter: parent.verticalCenter
-          spacing: Style.space(1)
-
-          Text {
-            textFormat: Text.PlainText
-            width: parent.width
-            text: strings.t("title")
-            color: root.popupText
-            font.family: Style.font.family
-            font.pixelSize: Style.font.title
-            font.bold: true
-          }
-
-          Text {
-            textFormat: Text.PlainText
-            width: parent.width
-            text: root.stateLabel
-            color: root.popupStateColor
-            font.family: Style.font.family
-            font.pixelSize: Style.font.bodySmall
-            elide: Text.ElideRight
-          }
-        }
-
-        // Top-right summary: account tier, exit colo and live latency.
-        Column {
-          id: headerInfo
-          anchors.right: parent.right
-          anchors.verticalCenter: parent.verticalCenter
-          spacing: Style.space(2)
-
-          Text {
-            textFormat: Text.PlainText
-            visible: root.accountType !== ""
-            anchors.right: parent.right
-            text: root.accountBadge(root.accountType)
-            color: Commons.Color.accent
-            font.family: Style.font.family
-            font.pixelSize: Style.font.caption
-            font.bold: true
-          }
-
-          Text {
-            textFormat: Text.PlainText
-            visible: root.exitColo !== "" || root.tunnelLatencyMs >= 0
-            anchors.right: parent.right
-            text: root.exitSummary
-            color: root.popupMuted
-            font.family: Style.font.family
-            font.pixelSize: Style.font.caption
+            Text {
+              textFormat: Text.PlainText
+              anchors.centerIn: parent
+              text: "\u{F11F1}"
+              color: root.popupStateColor
+              font.family: Style.font.family
+              font.pixelSize: Style.font.iconLarge
+            }
           }
         }
       }
 
-      // Live connection details, one short line each.
+      // Connection details as tidy label/value rows. Labels are dim and
+      // fixed-width, values are right-aligned, so the block reads as a native
+      // field list instead of a wall of left-aligned sentences.
       Column {
         width: parent.width
-        spacing: Style.space(2)
+        spacing: Style.space(3)
 
-        Text {
-          textFormat: Text.PlainText
-          width: parent.width
+        DetailRow {
+          label: strings.t("detail.mode")
+          value: root.modeLabel(root.operationMode)
           visible: root.operationMode !== ""
-          text: strings.t("detail.mode").arg(root.modeLabel(root.operationMode))
-          color: root.popupMuted
-          font.family: Style.font.family
-          font.pixelSize: Style.font.bodySmall
-          elide: Text.ElideRight
         }
 
-        Text {
-          textFormat: Text.PlainText
-          width: parent.width
+        DetailRow {
+          label: strings.t("detail.rtt")
+          value: strings.t("detail.ms").arg(Commons.I18n.formatNumber(root.effectiveLatency))
           visible: root.connState === "connected" && root.effectiveLatency >= 0
-          text: strings.t("detail.rtt").arg(Commons.I18n.formatNumber(root.effectiveLatency))
-          color: root.popupMuted
-          font.family: Style.font.family
-          font.pixelSize: Style.font.bodySmall
         }
 
-        Text {
-          textFormat: Text.PlainText
-          width: parent.width
-          visible: root.exitColo !== "" || root.tunnelEndpoint !== ""
-          text: strings.t("detail.exit").arg(root.exitColo !== "" ? root.exitColo : "—")
+        DetailRow {
+          label: strings.t("detail.exit")
+          value: (root.exitColo !== "" ? root.exitColo : "—")
             + (root.tunnelEndpoint !== "" ? " · " + root.tunnelEndpoint : "")
-          color: root.popupMuted
-          font.family: Style.font.family
-          font.pixelSize: Style.font.bodySmall
-          elide: Text.ElideRight
+          visible: root.exitColo !== "" || root.tunnelEndpoint !== ""
         }
 
-        Text {
-          textFormat: Text.PlainText
-          width: parent.width
+        DetailRow {
+          label: strings.t("detail.protocol")
+          value: root.tunnelProtocol
           visible: root.tunnelProtocol !== ""
-          text: strings.t("detail.protocol").arg(root.tunnelProtocol)
-          color: root.popupMuted
-          font.family: Style.font.family
-          font.pixelSize: Style.font.bodySmall
-          elide: Text.ElideRight
         }
 
-        Text {
-          textFormat: Text.PlainText
-          width: parent.width
-          visible: root.accountId !== ""
-          text: strings.t("detail.account").arg(root.accountBadge(root.accountType) || "—")
+        DetailRow {
+          label: strings.t("detail.account")
+          value: (root.accountBadge(root.accountType) || "—")
             + (root.accountId !== "" ? " · " + root.accountId.substring(0, 8) : "")
-          color: root.popupMuted
-          font.family: Style.font.family
-          font.pixelSize: Style.font.bodySmall
-          elide: Text.ElideRight
+          visible: root.accountId !== ""
         }
 
-        Text {
-          textFormat: Text.PlainText
-          width: parent.width
+        DetailRow {
+          label: strings.t("detail.proxyPort")
+          value: "127.0.0.1:" + Commons.I18n.formatNumber(root.proxyPort)
           visible: root.operationMode === "proxy" && root.proxyPort > 0
-          text: strings.t("detail.proxyPort").arg(Commons.I18n.formatNumber(root.proxyPort))
-          color: root.popupMuted
-          font.family: Style.font.family
-          font.pixelSize: Style.font.bodySmall
         }
       }
 
