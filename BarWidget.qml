@@ -3,6 +3,7 @@ import Quickshell.Io
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import "warp-parse.js" as WarpParse
 
 BarWidget {
   id: root
@@ -15,6 +16,13 @@ BarWidget {
   property int rttMs: -1
   property string operationMode: ""
   property int proxyPort: 0
+  // Panel details, populated by `registration show` and `tunnel stats`.
+  property string accountType: ""
+  property string accountId: ""
+  property string exitColo: ""
+  property int tunnelLatencyMs: -1
+  property string tunnelProtocol: ""
+  property string tunnelEndpoint: ""
   property bool busy: false
   property bool popupOpen: false
   property string lastError: ""
@@ -29,6 +37,8 @@ BarWidget {
   readonly property bool isOn: connState === "connected" || connState === "connecting"
   readonly property color baseForeground: bar ? bar.barForeground : Commons.Color.foreground
   readonly property int pollInterval: popupOpen ? 1500 : 5000
+  // Prefer the daemon's degraded-state RTT, fall back to tunnel stats latency.
+  readonly property int effectiveLatency: rttMs >= 0 ? rttMs : tunnelLatencyMs
 
   readonly property color stateColor: {
     if (connState === "connected") return degraded ? Commons.Color.warning : baseForeground
@@ -61,6 +71,14 @@ BarWidget {
   readonly property string tooltipLabel: strings.t("tooltip").arg(stateLabel)
     + " · " + strings.t("tooltip.hint")
 
+  // Compact "EXIT · latency" string for the panel's top-right corner.
+  readonly property string exitSummary: {
+    var parts = []
+    if (exitColo !== "") parts.push(exitColo)
+    if (tunnelLatencyMs >= 0) parts.push(strings.t("detail.latencyShort").arg(tunnelLatencyMs))
+    return parts.join(" · ")
+  }
+
   Translations {
     id: strings
     directory: Qt.resolvedUrl("i18n")
@@ -76,6 +94,14 @@ BarWidget {
 
   function modeLabel(id) {
     return strings.t("mode." + id)
+  }
+
+  function accountBadge(type) {
+    var key = "account." + String(type || "").toLowerCase()
+    var label = strings.t(key)
+    // Translations.t returns the key itself when unknown; fall back to the
+    // raw daemon value uppercased so new account tiers still display.
+    return label === key ? String(type || "").toUpperCase() : label
   }
 
   // Short "what this mode does" line, shown as a tooltip over each mode row.
@@ -96,10 +122,8 @@ BarWidget {
   }
 
   function applyStatus(raw) {
-    var doc
-    try {
-      doc = JSON.parse(String(raw || "{}"))
-    } catch (e) {
+    var result = WarpParse.parseStatus(raw)
+    if (!result.ok) {
       connState = "error"
       degraded = false
       statusFailed = true
@@ -107,18 +131,11 @@ BarWidget {
       return
     }
 
-    var status = String(doc.status || "").toLowerCase()
-    if (status.indexOf("reconnect") === 0 || status === "connecting") connState = "connecting"
-    else if (status.indexOf("disconnect") === 0) connState = status === "disconnecting" ? "disconnecting" : "disconnected"
-    else if (status === "connected") connState = "connected"
-    else if (status === "disconnected") connState = "disconnected"
-    else connState = "unknown"
-
-    var reason = doc.reason
-    degraded = !!(reason && reason.NetworkDegraded)
-    rttMs = degraded && reason.NetworkDegraded && typeof reason.NetworkDegraded.rtt_ms === "number"
-      ? Math.round(reason.NetworkDegraded.rtt_ms)
-      : -1
+    connState = result.connState
+    degraded = result.degraded
+    rttMs = result.rttMs
+    // A successful probe clears a previous daemon-down error, but never an
+    // action error (statusFailed is only set by a failed probe above).
     if (statusFailed) {
       statusFailed = false
       lastError = ""
@@ -126,15 +143,33 @@ BarWidget {
   }
 
   function applySettings(raw) {
-    var doc
-    try {
-      doc = JSON.parse(String(raw || "{}"))
-    } catch (e) {
+    var result = WarpParse.parseSettings(raw)
+    if (!result) return
+    operationMode = result.operationMode
+    proxyPort = result.proxyPort
+  }
+
+  function applyRegistration(raw) {
+    var result = WarpParse.parseRegistration(raw)
+    if (!result) return
+    accountType = result.accountType
+    accountId = result.accountId
+  }
+
+  function applyTunnelStats(raw) {
+    var result = WarpParse.parseTunnelStats(raw)
+    if (!result) {
+      // Not connected (or unparseable): hide the live stats.
+      exitColo = ""
+      tunnelLatencyMs = -1
+      tunnelProtocol = ""
+      tunnelEndpoint = ""
       return
     }
-    var settings = doc.settings || {}
-    operationMode = String(settings.operation_mode || "")
-    proxyPort = Number(settings.proxy_port || 0)
+    exitColo = result.exitColo
+    tunnelLatencyMs = result.latencyMs
+    tunnelProtocol = result.protocol
+    tunnelEndpoint = result.endpoint
   }
 
   function refresh() {
@@ -143,8 +178,14 @@ BarWidget {
   }
 
   function refreshSettings() {
-    if (!livePolling || settingsProc.running) return
-    settingsProc.running = true
+    if (!livePolling) return
+    if (!settingsProc.running) settingsProc.running = true
+    if (!registrationProc.running) registrationProc.running = true
+  }
+
+  function refreshTunnelStats() {
+    if (!livePolling || tunnelProc.running) return
+    tunnelProc.running = true
   }
 
   function toggleConnection() {
@@ -186,10 +227,14 @@ BarWidget {
   implicitWidth: button.implicitWidth
   implicitHeight: button.implicitHeight
 
-  Component.onCompleted: if (livePolling) refreshSettings()
+  Component.onCompleted: if (livePolling) {
+    refreshSettings()
+    refreshTunnelStats()
+  }
   onPopupOpenChanged: if (popupOpen && livePolling) {
     refresh()
     refreshSettings()
+    refreshTunnelStats()
   }
 
   WidgetButton {
@@ -211,7 +256,10 @@ BarWidget {
     running: root.livePolling
     repeat: true
     triggeredOnStart: true
-    onTriggered: root.refresh()
+    onTriggered: {
+      root.refresh()
+      root.refreshTunnelStats()
+    }
   }
 
   // The daemon reports the new state a moment after connect/mode returns.
@@ -221,6 +269,7 @@ BarWidget {
     onTriggered: {
       root.refresh()
       root.refreshSettings()
+      root.refreshTunnelStats()
     }
   }
 
@@ -228,6 +277,7 @@ BarWidget {
     id: statusProc
     command: ["warp-cli", "--accept-tos", "-j", "status"]
     stdout: StdioCollector {
+      id: statusOutput
       waitForEnd: true
       onStreamFinished: root.applyStatus(text)
     }
@@ -241,7 +291,8 @@ BarWidget {
         root.degraded = false
         root.rttMs = -1
         root.statusFailed = true
-        root.lastError = root.firstLine(statusError.text)
+        // warp-cli missing or daemon down may produce no stderr at all.
+        root.lastError = root.firstLine(statusError.text) || strings.t("error.unknown")
       }
     }
   }
@@ -252,6 +303,26 @@ BarWidget {
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: root.applySettings(text)
+    }
+    stderr: StdioCollector { waitForEnd: true }
+  }
+
+  Process {
+    id: registrationProc
+    command: ["warp-cli", "--accept-tos", "-j", "registration", "show"]
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: root.applyRegistration(text)
+    }
+    stderr: StdioCollector { waitForEnd: true }
+  }
+
+  Process {
+    id: tunnelProc
+    command: ["warp-cli", "--accept-tos", "-j", "tunnel", "stats"]
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: root.applyTunnelStats(text)
     }
     stderr: StdioCollector { waitForEnd: true }
   }
@@ -285,12 +356,17 @@ BarWidget {
       width: parent.width
       spacing: Style.space(10)
 
-      // Header: state glyph, name and connection state.
-      Row {
+      // Header: state glyph + name/state on the left, account/exit/latency
+      // summary in the top-right corner.
+      Item {
+        id: header
         width: parent.width
-        spacing: Style.space(10)
+        height: Style.space(40)
 
         BorderSurface {
+          id: headerIcon
+          anchors.left: parent.left
+          anchors.verticalCenter: parent.verticalCenter
           width: Style.space(40)
           height: Style.space(40)
           radius: Style.cornerRadius
@@ -308,9 +384,12 @@ BarWidget {
         }
 
         Column {
-          width: parent.width - Style.space(50)
-          spacing: Style.space(1)
+          anchors.left: headerIcon.right
+          anchors.leftMargin: Style.space(10)
+          anchors.right: headerInfo.left
+          anchors.rightMargin: Style.space(8)
           anchors.verticalCenter: parent.verticalCenter
+          spacing: Style.space(1)
 
           Text {
             textFormat: Text.PlainText
@@ -330,6 +409,35 @@ BarWidget {
             font.family: Style.font.family
             font.pixelSize: Style.font.bodySmall
             elide: Text.ElideRight
+          }
+        }
+
+        // Top-right summary: account tier, exit colo and live latency.
+        Column {
+          id: headerInfo
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          spacing: Style.space(2)
+
+          Text {
+            textFormat: Text.PlainText
+            visible: root.accountType !== ""
+            anchors.right: parent.right
+            text: root.accountBadge(root.accountType)
+            color: Commons.Color.accent
+            font.family: Style.font.family
+            font.pixelSize: Style.font.caption
+            font.bold: true
+          }
+
+          Text {
+            textFormat: Text.PlainText
+            visible: root.exitColo !== "" || root.tunnelLatencyMs >= 0
+            anchors.right: parent.right
+            text: root.exitSummary
+            color: root.popupMuted
+            font.family: Style.font.family
+            font.pixelSize: Style.font.caption
           }
         }
       }
@@ -353,11 +461,46 @@ BarWidget {
         Text {
           textFormat: Text.PlainText
           width: parent.width
-          visible: root.connState === "connected" && root.rttMs > 0
-          text: strings.t("detail.rtt").arg(Commons.I18n.formatNumber(root.rttMs))
+          visible: root.connState === "connected" && root.effectiveLatency >= 0
+          text: strings.t("detail.rtt").arg(Commons.I18n.formatNumber(root.effectiveLatency))
           color: root.popupMuted
           font.family: Style.font.family
           font.pixelSize: Style.font.bodySmall
+        }
+
+        Text {
+          textFormat: Text.PlainText
+          width: parent.width
+          visible: root.exitColo !== "" || root.tunnelEndpoint !== ""
+          text: strings.t("detail.exit").arg(root.exitColo !== "" ? root.exitColo : "—")
+            + (root.tunnelEndpoint !== "" ? " · " + root.tunnelEndpoint : "")
+          color: root.popupMuted
+          font.family: Style.font.family
+          font.pixelSize: Style.font.bodySmall
+          elide: Text.ElideRight
+        }
+
+        Text {
+          textFormat: Text.PlainText
+          width: parent.width
+          visible: root.tunnelProtocol !== ""
+          text: strings.t("detail.protocol").arg(root.tunnelProtocol)
+          color: root.popupMuted
+          font.family: Style.font.family
+          font.pixelSize: Style.font.bodySmall
+          elide: Text.ElideRight
+        }
+
+        Text {
+          textFormat: Text.PlainText
+          width: parent.width
+          visible: root.accountId !== ""
+          text: strings.t("detail.account").arg(root.accountBadge(root.accountType) || "—")
+            + (root.accountId !== "" ? " · " + root.accountId.substring(0, 8) : "")
+          color: root.popupMuted
+          font.family: Style.font.family
+          font.pixelSize: Style.font.bodySmall
+          elide: Text.ElideRight
         }
 
         Text {

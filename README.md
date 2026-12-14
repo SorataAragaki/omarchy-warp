@@ -9,7 +9,8 @@ A bar widget for monitoring and controlling the [Cloudflare WARP](https://1.1.1.
 - Live connection state in the bar: connected, degraded, connecting, disconnecting, disconnected, or service unavailable.
 - Connect and disconnect from the panel's main button.
 - Switch between all seven `warp-cli` operating modes, with a hover description for each one.
-- Shows the current mode, round-trip latency when the daemon reports it, and the local SOCKS5 port in proxy mode.
+- Shows the current mode, round-trip latency, and the local SOCKS5 port in proxy mode.
+- Panel header shows the account tier (FREE / TEAMS), exit colo and live latency at a glance; the detail section adds the exit endpoint, tunnel protocol and account ID.
 - Action and daemon errors are surfaced in the panel.
 - English and Simplified Chinese UI.
 
@@ -19,7 +20,7 @@ A bar widget for monitoring and controlling the [Cloudflare WARP](https://1.1.1.
 - The Cloudflare WARP Linux client, with `warp-cli` available in `PATH`.
 - The `warp-svc` service running. Register the client once with `warp-cli registration new` or by signing in through the WARP app.
 
-The widget calls `warp-cli` as your user; it does not need root for status, connect, disconnect, or mode changes.
+The widget calls `warp-cli` as your user; it does not need root for status, connect, disconnect, or mode changes. The account tier comes from `warp-cli registration show` and the exit/latency figures from `warp-cli tunnel stats` (only populated while connected).
 
 ## Install
 
@@ -69,8 +70,12 @@ omarchy plugin remove io.github.sorataaragaki.warp
 ```bash
 omarchy plugin validate .
 qmllint -I "${OMARCHY_PATH:-/usr/share/omarchy}/shell" ./*.qml
+node tests/test-parse.js       # unit tests for warp-cli JSON parsing
+node tests/integration.js      # panel-state simulation with real JSON fixtures
 omarchy-shell shell rescanPlugins
 ```
+
+`warp-parse.js` holds the JSON parsing logic shared by the QML widget and the Node tests, so the tests exercise the exact code the panel runs against real `warp-cli -j` output.
 
 ## License
 
