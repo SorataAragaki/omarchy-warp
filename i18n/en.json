@@ -38,5 +38,6 @@
   "mode.desc.dot": "Encrypted DNS over TLS only, no tunnel",
   "hint": "Hover a mode to see what it does. Changes apply immediately.",
   "error": "Action failed: %1",
-  "error.unknown": "Unknown error"
+  "error.unknown": "Unknown error",
+  "error.tos": "Accept the WARP terms once in a terminal: run 'warp-cli status' and confirm the prompt, then reopen the panel."
 }

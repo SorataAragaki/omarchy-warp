@@ -155,6 +155,20 @@ test('empty stdout returns null', () => {
   assert.strictEqual(P.parseTunnelStats(''), null);
 });
 
+console.log('isTosError:');
+test('real ToS stderr is detected', () => {
+  assert.strictEqual(P.isTosError('Please accept the WARP Terms of Service by running this command in a TTY or by passing the --accept-tos flag.'), true);
+});
+test('ToS detection is case-insensitive', () => {
+  assert.strictEqual(P.isTosError('please accept the warp terms of service first'), true);
+});
+test('unrelated error is not flagged as ToS', () => {
+  assert.strictEqual(P.isTosError('daemon not running'), false);
+});
+test('empty stderr is not flagged as ToS', () => {
+  assert.strictEqual(P.isTosError(''), false);
+});
+
 console.log('');
 console.log(`Result: ${passed} passed, ${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);

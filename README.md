@@ -19,8 +19,9 @@ A bar widget for monitoring and controlling the [Cloudflare WARP](https://1.1.1.
 - Omarchy 4.5 / 4.6 or newer.
 - The Cloudflare WARP Linux client, with `warp-cli` available in `PATH`.
 - The `warp-svc` service running. Register the client once with `warp-cli registration new` or by signing in through the WARP app.
+- The Cloudflare WARP **Terms of Service accepted once, interactively**. Run `warp-cli status` in a real terminal and confirm the prompt before using the widget.
 
-The widget calls `warp-cli` as your user; it does not need root for status, connect, disconnect, or mode changes. The account tier comes from `warp-cli registration show` and the exit/latency figures from `warp-cli tunnel stats` (only populated while connected).
+The widget calls `warp-cli` as your user; it does not need root for status, connect, disconnect, or mode changes. It deliberately does **not** pass `--accept-tos`: accepting the client terms is a one-time setup step you perform yourself during WARP setup, not something a background polling widget should do on your behalf. If the terms have not been accepted, the panel shows a short hint instead of silently accepting them. The account tier comes from `warp-cli registration show` and the exit/latency figures from `warp-cli tunnel stats` (only populated while connected).
 
 ## Install
 

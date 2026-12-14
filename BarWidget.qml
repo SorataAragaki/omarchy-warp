@@ -84,6 +84,14 @@ BarWidget {
     return text.length > 180 ? text.substring(0, 180) + "…" : text
   }
 
+  // The widget never accepts the client terms on the user's behalf. If the
+  // daemon reports they have not been accepted, replace the raw English stderr
+  // with an actionable, localized hint instead of leaving the user stuck.
+  function tosHint(value) {
+    if (!WarpParse.isTosError(value)) return ""
+    return strings.t("error.tos")
+  }
+
   function modeLabel(id) {
     return strings.t("mode." + id)
   }
@@ -186,7 +194,7 @@ BarWidget {
     lastError = ""
     var wantConnect = !isOn
     connState = wantConnect ? "connecting" : "disconnecting"
-    controlProc.command = ["warp-cli", "--accept-tos", wantConnect ? "connect" : "disconnect"]
+    controlProc.command = ["warp-cli", wantConnect ? "connect" : "disconnect"]
     controlProc.running = true
   }
 
@@ -194,7 +202,7 @@ BarWidget {
     if (busy || mode === "" || mode === operationMode) return
     busy = true
     lastError = ""
-    controlProc.command = ["warp-cli", "--accept-tos", "mode", mode]
+    controlProc.command = ["warp-cli", "mode", mode]
     controlProc.running = true
   }
 
@@ -267,7 +275,7 @@ BarWidget {
 
   Process {
     id: statusProc
-    command: ["warp-cli", "--accept-tos", "-j", "status"]
+    command: ["warp-cli", "-j", "status"]
     stdout: StdioCollector {
       id: statusOutput
       waitForEnd: true
@@ -284,14 +292,16 @@ BarWidget {
         root.rttMs = -1
         root.statusFailed = true
         // warp-cli missing or daemon down may produce no stderr at all.
-        root.lastError = root.firstLine(statusError.text) || strings.t("error.unknown")
+        root.lastError = root.tosHint(statusError.text)
+          || root.firstLine(statusError.text)
+          || strings.t("error.unknown")
       }
     }
   }
 
   Process {
     id: settingsProc
-    command: ["warp-cli", "--accept-tos", "-j", "settings"]
+    command: ["warp-cli", "-j", "settings"]
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: root.applySettings(text)
@@ -301,7 +311,7 @@ BarWidget {
 
   Process {
     id: registrationProc
-    command: ["warp-cli", "--accept-tos", "-j", "registration", "show"]
+    command: ["warp-cli", "-j", "registration", "show"]
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: root.applyRegistration(text)
@@ -311,7 +321,7 @@ BarWidget {
 
   Process {
     id: tunnelProc
-    command: ["warp-cli", "--accept-tos", "-j", "tunnel", "stats"]
+    command: ["warp-cli", "-j", "tunnel", "stats"]
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: root.applyTunnelStats(text)
@@ -329,7 +339,9 @@ BarWidget {
     onExited: function(exitCode) {
       root.busy = false
       if (exitCode !== 0)
-        root.lastError = root.firstLine(controlError.text) || strings.t("error.unknown")
+        root.lastError = root.tosHint(controlError.text)
+          || root.firstLine(controlError.text)
+          || strings.t("error.unknown")
       settleTimer.restart()
     }
   }

@@ -107,6 +107,12 @@ function parseTunnelStats(raw) {
   }
 }
 
+// Detect the daemon's "terms not accepted" response. The widget never passes
+// --accept-tos, so this lets it surface a setup hint instead of raw stderr.
+function isTosError(raw) {
+  return String(raw || "").toLowerCase().indexOf("terms of service") !== -1
+}
+
 // CommonJS export for Node tests. In QML `module` is undefined and this block
 // is skipped, while the top-level functions are exposed via the import alias.
 if (typeof module !== "undefined" && module.exports) {
@@ -114,6 +120,7 @@ if (typeof module !== "undefined" && module.exports) {
     parseStatus: parseStatus,
     parseSettings: parseSettings,
     parseRegistration: parseRegistration,
-    parseTunnelStats: parseTunnelStats
+    parseTunnelStats: parseTunnelStats,
+    isTosError: isTosError
   }
 }
